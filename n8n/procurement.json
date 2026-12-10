@@ -74,21 +74,20 @@
     },
     {
       "id": "notify",
-      "name": "Send notification",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
+      "name": "Send Telegram notification",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
       "position": [
         740,
         0
       ],
       "parameters": {
-        "method": "POST",
-        "url": "https://example.invalid/replace-with-notification-webhook",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}",
-        "options": {
-          "timeout": 10000
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "",
+        "text": "={{ $json.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;') }}",
+        "additionalFields": {
+          "parse_mode": "HTML"
         }
       }
     }
@@ -131,7 +130,7 @@
       "main": [
         [
           {
-            "node": "Send notification",
+            "node": "Send Telegram notification",
             "type": "main",
             "index": 0
           }

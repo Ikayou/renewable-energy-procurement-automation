@@ -38,8 +38,17 @@ Bei jedem Abruf speichert das System die Staffelpreise, den Mehrwertsteuersatz u
 
    Damit die Verbindung auch nach dem Neuerstellen des Containers bestehen bleibt, definieren Sie `renewable-energy-procurement-automation_default` in der vorhandenen Compose-Datei von n8n als externes Netzwerk. Fügen Sie es beim n8n-Dienst zusätzlich zu dessen bestehenden Netzwerken hinzu. Falls Sie den Compose-Projektnamen geändert haben, verwenden Sie den tatsächlichen Netzwerknamen.
 2. Importieren Sie [n8n/procurement.json](n8n/procurement.json). Hinterlegen Sie im Knoten **Collect supplier prices** Zugangsdaten vom Typ **Header Auth**. Der Header heißt `Authorization` und hat den Wert `Bearer <SCRAPE_API_TOKEN>`.
-3. Tragen Sie unter **Send notification** die URL eines Webhooks ein, der `{"text":"..."}` akzeptiert. Der Workflow sendet eine Benachrichtigung, wenn ein Abruf teilweise oder vollständig fehlschlägt oder die API-Anfrage einen Fehler liefert.
-4. Prüfen Sie den Abruf mit **Manual test** und veröffentlichen Sie anschließend den Workflow. Standardmäßig läuft er täglich um 07:00 Uhr (Zeitzone `Europe/Berlin`). Veröffentlichen Sie den Workflow nach Änderungen am Zeitplan erneut. [Zeitplanung in n8n](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger/)
+3. Erstellen Sie in Telegram über **@BotFather** mit `/newbot` einen Bot und öffnen Sie dessen Chat. Tippen Sie auf **Start** und senden Sie eine Nachricht. Legen Sie in **Send Telegram notification** Zugangsdaten vom Typ **Telegram API** an und speichern Sie den Bot-Token im Feld **Access Token**. [Telegram-Zugangsdaten in n8n](https://docs.n8n.io/integrations/builtin/credentials/telegram/)
+4. Tragen Sie unter **Chat ID** die ID des Zielchats ein. Für einen neuen Bot können Sie die ID im Feld `message.chat.id` der folgenden Abfrage ablesen.
+
+   ```bash
+   read -rsp 'Telegram bot token: ' telegram_bot_token
+   curl -fsS "https://api.telegram.org/bot${telegram_bot_token}/getUpdates"
+   unset telegram_bot_token
+   ```
+
+   Nutzen Sie für eine Gruppe die ID der Gruppe und fügen Sie den Bot hinzu. Senden Sie dort einen an den Bot adressierten Befehl, damit ein Update für diesen Chat vorliegt. [Telegram Bot API zu getUpdates](https://core.telegram.org/bots/api#getupdates)
+5. Prüfen Sie den Abruf mit **Manual test** und veröffentlichen Sie anschließend den Workflow. Telegram-Nachrichten werden bei teilweisen oder vollständigen Abruffehlern und bei API-Fehlern gesendet. Zum Testen des Versands können Sie im Telegram-Knoten vorübergehend einen festen Testtext eingeben, den Knoten ausführen und danach den Ausdruck aus der Workflow-Datei wiederherstellen. Der Zeitplan läuft täglich um 07:00 Uhr (Zeitzone `Europe/Berlin`). Veröffentlichen Sie den Workflow nach Änderungen erneut. [Zeitplanung in n8n](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger/)
 
 ## Protokolle und Screenshots
 
