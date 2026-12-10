@@ -1,36 +1,49 @@
-import os
+import json
+import sys
 
-from dotenv import load_dotenv
-from playwright.sync_api import sync_playwright
+from scrapers.sauerlaender import scrape as scrape_sauerlaender
+from scrapers.mg_solar import scrape as scrape_mg_solar
 
-load_dotenv()
+from normalizer import normalize_product
+from comparison import compare_suppliers
 
-token = os.environ["BROWSERLESS_TOKEN"]
 
-with sync_playwright() as p:
+def main():
 
-    browser = p.chromium.connect_over_cdp(
-        f"ws://127.0.0.1:3000?token={token}"
+    products = []
+
+    scrapers = {
+        "Sauerländer Solarmarkt": scrape_sauerlaender,
+        "mg-solar-shop": scrape_mg_solar
+    }
+
+    for supplier, scrape in scrapers.items():
+
+        try:
+            product = scrape()
+            product = normalize_product(product)
+
+            products.append(product)
+
+        except Exception as error:
+
+            print(
+                f"ERROR: {supplier}: {error}",
+                file=sys.stderr
+            )
+
+    results = compare_suppliers(
+        products,
+        model_number="JKM440N-54HL4R-V",
+        quantity=100
     )
 
-    try:
-        page = browser.contexts[0].new_page()
+    print(json.dumps(
+        results,
+        indent=4,
+        ensure_ascii=False
+    ))
 
-        page.goto("https://books.toscrape.com/")
 
-        products = page.locator("article.product_pod")
-        products.first.wait_for()
-
-        for product in products.all():
-            name = product.locator("h3 a").get_attribute("title")
-            price = product.locator(".price_color").inner_text()
-            stock = product.locator(".availability").inner_text()
-
-            print({
-                "name": name,
-                "price": price,
-                "stock": stock.strip()
-            })
-
-    finally:
-        browser.close()
+if __name__ == "__main__":
+    main()

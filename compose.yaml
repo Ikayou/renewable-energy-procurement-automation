@@ -15,3 +15,49 @@ services:
 
     shm_size: "2gb"
     mem_limit: 1500m
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: procurement
+      POSTGRES_USER: procurement
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "procurement", "-d", "procurement"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      browserless:
+        condition: service_started
+    environment:
+      BROWSERLESS_TOKEN: ${BROWSERLESS_TOKEN}
+      BROWSERLESS_WS_URL: ws://browserless:3000
+      DATABASE_URL: "host=postgres dbname=procurement user=procurement"
+      PGPASSWORD: ${POSTGRES_PASSWORD:-}
+      SCRAPE_API_TOKEN: ${SCRAPE_API_TOKEN:-}
+      ARTIFACTS_DIR: /app/artifacts
+    volumes:
+      - ./artifacts:/app/artifacts
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  dashboard:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8080:80"
+
+volumes:
+  postgres_data:
