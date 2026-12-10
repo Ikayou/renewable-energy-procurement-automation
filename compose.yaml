@@ -1,0 +1,17 @@
+services:
+  browserless:
+    image: ghcr.io/browserless/chromium
+    restart: unless-stopped
+
+    ports:
+      - "127.0.0.1:3000:3000"
+
+    environment:
+      TOKEN: ${BROWSERLESS_TOKEN}
+      CONCURRENT: "1"
+      QUEUED: "3"
+      TIMEOUT: "60000"
+      DEBUG: "-*"
+
+    shm_size: "2gb"
+    mem_limit: 1500m
