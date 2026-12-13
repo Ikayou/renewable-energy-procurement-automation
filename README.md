@@ -2,6 +2,26 @@
 
 Das Projekt vergleicht die Preise von Sauerländer Solarmarkt, mg-solar-shop und DINI ENERGY nach Herstellerartikelnummer und Bestellmenge. PostgreSQL speichert den Preisverlauf. Die Daten lassen sich über FastAPI und das deutschsprachige Dashboard abrufen. Der Katalog enthält das Jinko-Tiger-Neo-Modul `JKM440N-54HL4R-V` und die Trina-Vertex-S+-Module `TSM-465NEG9R.28` und `TSM-470NEG9R.28`.
 
+```mermaid
+flowchart LR
+    n8n["⏰ n8n<br/>täglich 07:00 Uhr"]
+    api["⚙️ FastAPI"]
+    scraper["🐍 Python-Scraper<br/>Playwright + Browserless"]
+    shops["🛒 Lieferanten<br/>Sauerländer Solarmarkt<br/>mg-solar-shop<br/>DINI ENERGY"]
+    db[("🗄️ PostgreSQL<br/>Preisverlauf")]
+    dashboard["📊 React-Dashboard<br/>Vergleich und Verlauf"]
+    telegram["📨 Telegram<br/>Tagesbericht"]
+
+    n8n -- "1. Abruf starten" --> api
+    api --> scraper
+    scraper -- "2. Preise, Bestellgrenzen,<br/>Verfügbarkeit auslesen" --> shops
+    scraper -- "3. speichern" --> db
+    api -- "4. Bericht" --> n8n
+    n8n -- "5. senden" --> telegram
+    dashboard -- "Vergleich und Verlauf abrufen" --> api
+    api <--> db
+```
+
 ## Dashboard
 
 ### Angebote vergleichen
