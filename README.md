@@ -1,6 +1,36 @@
 # Automatisierte Beschaffung für erneuerbare Energien
 
-Das Projekt vergleicht die Preise von Sauerländer Solarmarkt und mg-solar-shop nach Herstellerartikelnummer und Bestellmenge. PostgreSQL speichert den Preisverlauf. Die Daten lassen sich über FastAPI und das deutschsprachige Dashboard abrufen. Die vorhandenen Scraper sind für das Jinko-Solar-Modul `JKM440N-54HL4R-V` eingerichtet.
+Das Projekt vergleicht die Preise von Sauerländer Solarmarkt, mg-solar-shop und DINI ENERGY nach Herstellerartikelnummer und Bestellmenge. PostgreSQL speichert den Preisverlauf. Die Daten lassen sich über FastAPI und das deutschsprachige Dashboard abrufen. Der Katalog enthält das Jinko-Tiger-Neo-Modul `JKM440N-54HL4R-V` und die Trina-Vertex-S+-Module `TSM-465NEG9R.28` und `TSM-470NEG9R.28`.
+
+## Dashboard
+
+### Angebote vergleichen
+
+1. Wählen Sie unter **Hersteller-Artikelnummer** ein Modell aus.
+2. Geben Sie unter **Bestellmenge** die gewünschte Stückzahl ein und klicken Sie auf **Vergleichen**.
+3. Vergleichen Sie die **Nettogesamtpreise** und prüfen Sie Verfügbarkeit und Erfassungszeitpunkt. Ein Klick auf den Lieferantennamen öffnet das zugehörige Angebot.
+
+![Lieferantenvergleich für 36 Trina-Module mit Stückpreisen, Gesamtpreisen, Mehrwertsteuer und Verfügbarkeit](docs/images/lieferantenvergleich.png)
+
+*Beispiel mit dem Trina Vertex S+ 465 Wp. Die Tabelle ist nach Nettogesamtpreis für die gewählte Menge sortiert.*
+
+### Preisverlauf prüfen
+
+Wählen Sie unter **Preisverlauf** einen Zeitraum und klicken Sie erneut auf **Vergleichen**. Die Verlaufstabelle zeigt je Lieferant und Erfassungszeitpunkt die für die gewählte Menge geltenden Stückpreise. Die Angaben sind Momentaufnahmen der jeweiligen Abrufe.
+
+![Ausschnitt aus dem Preisverlauf mit Erfassungszeitpunkt, Lieferant, Netto- und Bruttostückpreis und Mehrwertsteuer](docs/images/preisverlauf.png)
+
+*Ausschnitt aus der Sieben-Tage-Ansicht für das Jinko-Tiger-Neo-Modul.*
+
+## Tagesbericht und Produktkatalog
+
+Der Telegram-Tagesbericht enthält die günstigsten Modelle im aktuellen Abruf sowie das günstigste Angebot je Modell mit Lieferant und Produktlink. Bei Gleichstand nennt er die Anbieter mit demselben Nettopreis. Er vergleicht EUR-Angebote für dieselbe Menge, ohne Versandkosten. Die voreingestellte Berichtsmenge von 36 Stück lässt sich über `report_quantity` im Katalog ändern. Der Bericht weist Preisänderungen gegenüber der letzten erfolgreichen Erfassung desselben Angebots aus. Fehlende Vergleichspreise und fehlgeschlagene Abrufe werden angezeigt. Angebote außerhalb der veröffentlichten Bestellgrenzen oder mit ausdrücklich fehlender Verfügbarkeit kommen für die Rangliste nicht infrage.
+
+Weitere Produkte der unterstützten Lieferanten ergänzen Sie mit Herstellerartikelnummer, Anzeigename und je einer Produkt-URL pro Lieferant in [backend/catalog.json](backend/catalog.json). Der Scraper prüft die erfasste Artikelnummer gegen den Katalogeintrag. Für einen neuen Lieferanten wird ein passender Scraper benötigt.
+
+## So funktioniert der Preisabruf
+
+n8n startet den Abruf über FastAPI. Die Python-Scraper nutzen Playwright mit Browserless, um die Produktseiten zu öffnen und Preise, Bestellgrenzen und Verfügbarkeit auszulesen. PostgreSQL speichert die Ergebnisse. Das React-Dashboard lädt Vergleich und Preisverlauf über FastAPI. n8n sendet den Tagesbericht per Telegram.
 
 ## Auf Hetzner starten
 
@@ -20,6 +50,7 @@ unset procurement_token
 | Endpunkt | Beschreibung |
 | --- | --- |
 | `GET /health` | Prüft die Verbindung zur Datenbank |
+| `GET /api/catalog` | Listet die registrierten Modelle für das Dashboard |
 | `GET /api/comparison?model_number=JKM440N-54HL4R-V&quantity=100` | Vergleicht die zuletzt erfassten Angebote je Lieferant und sortiert sie nach Nettogesamtpreis |
 | `GET /api/history?model_number=JKM440N-54HL4R-V&quantity=100&days=30` | Liefert den Verlauf der Stückpreise und Steuersätze für die angegebene Bestellmenge |
 | `GET /api/runs/latest` | Zeigt Zeitpunkt und Status des letzten Laufs sowie Lieferanten mit Abruffehlern |
@@ -48,7 +79,7 @@ Bei jedem Abruf speichert das System die Staffelpreise, den Mehrwertsteuersatz u
    ```
 
    Nutzen Sie für eine Gruppe die ID der Gruppe und fügen Sie den Bot hinzu. Senden Sie dort einen an den Bot adressierten Befehl, damit ein Update für diesen Chat vorliegt. [Telegram Bot API zu getUpdates](https://core.telegram.org/bots/api#getupdates)
-5. Prüfen Sie den Abruf mit **Manual test** und veröffentlichen Sie anschließend den Workflow. Telegram-Nachrichten werden bei teilweisen oder vollständigen Abruffehlern und bei API-Fehlern gesendet. Zum Testen des Versands können Sie im Telegram-Knoten vorübergehend einen festen Testtext eingeben, den Knoten ausführen und danach den Ausdruck aus der Workflow-Datei wiederherstellen. Der Zeitplan läuft täglich um 07:00 Uhr (Zeitzone `Europe/Berlin`). Veröffentlichen Sie den Workflow nach Änderungen erneut. [Zeitplanung in n8n](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger/)
+5. Prüfen Sie den Abruf mit **Manual test** und veröffentlichen Sie anschließend den Workflow. Telegram erhält auch bei erfolgreichen Abrufen einen Tagesbericht. Teilweise oder vollständig fehlgeschlagene Abrufe erscheinen im Bericht. Bei API-Fehlern sendet der Workflow eine Fehlermeldung. Bei einem bereits laufenden Abruf sendet n8n für den doppelten Aufruf keine Nachricht. Zum Testen des Versands können Sie im Telegram-Knoten vorübergehend einen festen Testtext eingeben, den Knoten ausführen und danach den Ausdruck aus der Workflow-Datei wiederherstellen. Der Zeitplan läuft täglich um 07:00 Uhr (Zeitzone `Europe/Berlin`). Veröffentlichen Sie den Workflow nach Änderungen erneut. [Zeitplanung in n8n](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.scheduletrigger/)
 
 ## Protokolle und Screenshots
 

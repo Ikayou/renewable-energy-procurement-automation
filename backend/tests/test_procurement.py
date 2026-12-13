@@ -8,6 +8,9 @@ from psycopg import sql
 
 import database
 import pipeline
+from catalog import Catalog
+from report import daily_report
+from scrapers.sauerlaender import parse_quantity
 from api import app
 from browser import BrowserTimeout, open_product, screenshot_name
 
@@ -94,32 +97,94 @@ def test_api_keeps_price_history_and_last_known_offer(client, monkeypatch):
         db.execute("SELECT pg_advisory_xact_lock(4405401)")
         assert client.post("/api/scrape", headers=headers).status_code == 409
 
-    monkeypatch.setattr(pipeline, "SCRAPERS", {
-        "a": ("A", lambda: product("A")),
-        "b": ("B", lambda: product("B", "70.00")),
+    supplier_a = "Sauerländer Solarmarkt"
+    supplier_b = "mg-solar-shop"
+    catalog = Catalog.model_validate({
+        "report_quantity": 10,
+        "products": [{
+            "model_number": "MOD-123", "name": "Module",
+            "offers": [
+                {"supplier": "sauerlaender", "url": "https://sauerlaender-solarmarkt.de/product"},
+                {"supplier": "mg_solar", "url": "https://www.mg-solar-shop.de/product"},
+            ],
+        }],
     })
+    monkeypatch.setattr(pipeline, "load_catalog", lambda: catalog)
+    monkeypatch.setitem(pipeline.SUPPLIERS, "sauerlaender",
+                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url: product(supplier_a)))
+    monkeypatch.setitem(pipeline.SUPPLIERS, "mg_solar",
+                        (supplier_b, "www.mg-solar-shop.de", lambda url: product(supplier_b, "70.00")))
     response = client.post("/api/scrape", headers=headers)
     assert response.status_code == 200
     assert response.json()["status"] == "success"
     assert response.json()["saved"] == 2
 
-    def blocked():
+    assert response.json()["report"]["cheapest_products"][0]["supplier"] == supplier_b
+    assert response.json()["report"]["price_changes"] == []
+
+    def blocked(url):
         raise RuntimeError("HTTP 403")
 
-    monkeypatch.setattr(pipeline, "SCRAPERS", {
-        "a": ("A", lambda: product("A", "60.00")),
-        "b": ("B", blocked),
-    })
+    monkeypatch.setitem(pipeline.SUPPLIERS, "sauerlaender",
+                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url: product(supplier_a, "60.00")))
+    monkeypatch.setitem(pipeline.SUPPLIERS, "mg_solar",
+                        (supplier_b, "www.mg-solar-shop.de", blocked))
     response = client.post("/api/scrape", headers=headers)
     assert response.json()["status"] == "partial"
     assert response.json()["saved"] == 1
+    report = response.json()["report"]
+    assert report["cheapest_products"][0]["supplier"] == supplier_a
+    assert report["price_changes"][0]["previous_net"] == "80.00"
+    assert report["price_changes"][0]["current_net"] == "60.00"
     comparison = client.get("/api/comparison", params=params).json()
     assert [(row["supplier"], row["total_net"]) for row in comparison] == [
-        ("A", "600.00"), ("B", "700.00")
+        (supplier_a, "600.00"), (supplier_b, "700.00")
     ]
     history = client.get("/api/history", params=params).json()
     assert [row["net_price"] for row in history] == ["60.00", "70.00", "80.00"]
     assert client.get("/api/runs/latest").json()["failures"] == [
-        {"supplier": "B", "error": "HTTP 403"}
+        {"supplier": supplier_b, "model_number": "MOD-123", "error": "HTTP 403"}
     ]
     assert client.get("/api/comparison", params=dict(params, quantity=0)).status_code == 422
+
+
+@pytest.mark.parametrize(("label", "expected"), [
+    ("bis 22 Stück", (1, 22)),
+    ("23-35 Stück", (23, 35)),
+    ("23 – 35 Stück", (23, 35)),
+    ("ab 36 Stück", (36, None)),
+])
+def test_sauerlaender_quantity_ranges(label, expected):
+    assert parse_quantity(label) == expected
+
+
+def test_daily_report_compares_current_offers_only_and_respects_minimums():
+    catalog = pipeline.load_catalog()
+    first, second, third = catalog.products[:3]
+    catalog.report_quantity = 10
+
+    def offer(item, supplier, amount, **details):
+        return {
+            **product(supplier, amount), "model_number": item.model_number,
+            "availability_status": "IN_STOCK", **details,
+        }
+
+    current = [
+        offer(first, "A", "70.00"),
+        offer(first, "B", "10.00", minimum_order_quantity=12),
+        offer(second, "A", "70.00"),
+        offer(second, "B", "5.00", availability_status="UNAVAILABLE"),
+    ]
+    previous = [
+        offer(first, "A", "60.00"),
+        offer(second, "A", "70.0"),
+        offer(third, "A", "1.00"),
+    ]
+    report = daily_report(catalog, current, previous)
+    assert [row["model_number"] for row in report["cheapest_products"]] == [
+        first.model_number, second.model_number,
+    ]
+    assert [row["supplier"] for row in report["best_by_product"]] == ["A", "A"]
+    assert report["models_without_offer"] == [third.model_number]
+    assert len(report["price_changes"]) == 1
+    assert report["price_changes"][0]["current_net"] == "70.00"

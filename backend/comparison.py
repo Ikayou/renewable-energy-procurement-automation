@@ -1,10 +1,25 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
+
+
+def calculate_net_price(gross_price, vat_percent):
+
+    net_price = gross_price / (
+        Decimal("1") + Decimal(vat_percent) / Decimal("100")
+    )
+
+    return net_price.quantize(
+        Decimal("0.01"),
+        rounding=ROUND_HALF_UP
+    )
 
 
 def get_price_tier(product, quantity):
 
     if quantity < 1:
         raise ValueError("Bestellmenge muss mindestens 1 sein")
+
+    if quantity < product.get("minimum_order_quantity", 1):
+        raise ValueError("Mindestbestellmenge unterschritten")
 
     for tier in product["price_tiers"]:
 

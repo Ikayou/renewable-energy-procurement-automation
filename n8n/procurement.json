@@ -61,7 +61,7 @@
     },
     {
       "id": "format",
-      "name": "Prepare failure notification",
+      "name": "Prepare daily price report",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
@@ -69,7 +69,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const result = $input.first().json;\nconst body = result.body ?? {};\nif (result.statusCode === 409 || (result.statusCode === 200 && body.status === 'success')) {\n  return [];\n}\nconst details = Array.isArray(body.failures)\n  ? body.failures.map(({ supplier, error }) => supplier + ': ' + error).join('\\n')\n  : '';\nconst status = body.status ?? (result.statusCode ? 'HTTP ' + result.statusCode : 'API request failed');\nconst text = ['Solarbeschaffung · ' + status, body.run_id, details].filter(Boolean).join('\\n');\nreturn [{ json: { text } }];"
+        "jsCode": "const result = $input.first().json;\nconst body = result.body ?? {};\nif (result.statusCode === 409) return [];\n\nconst title = 'Solarbeschaffung · Tagesbericht';\nif (result.statusCode !== 200 || !body.report) {\n  const error = result.statusCode && result.statusCode !== 200\n    ? 'API-Fehler · HTTP ' + result.statusCode\n    : 'API-Anfrage fehlgeschlagen oder Tagesbericht fehlt';\n  return [{ json: { text: title + '\\n' + error } }];\n}\n\nconst report = body.report;\nconst money = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });\nconst price = amount => money.format(Number(amount));\nconst date = new Intl.DateTimeFormat('de-DE', {\n  dateStyle: 'medium', timeZone: 'Europe/Berlin',\n}).format(new Date(body.observed_at));\nconst headline = title + ' · ' + date;\nconst lines = [\n  report.quantity + ' Stück · Nettopreis ohne Versand',\n  body.saved + ' erfasste Angebote' + (body.status === 'success' ? '' : ' · Abruf unvollständig'),\n  '',\n  'Günstigste Produkte im heutigen Abruf',\n];\nconst describe = offer =>\n  offer.name + ' (' + offer.model_number + ') · ' + offer.tied_suppliers.join(' / ') +\n  ' · ' + price(offer.unit_price_net) + '/Stk. · ' + price(offer.total_net) + ' netto';\nif (!report.cheapest_products.length) lines.push('Kein vergleichbares Angebot erfasst.');\nfor (const offer of report.cheapest_products) lines.push(describe(offer), offer.product_url);\n\nlines.push('', 'Günstigstes Angebot je Produkt');\nfor (const offer of report.best_by_product) {\n  lines.push(describe(offer) + ' · ' + offer.availability, offer.product_url);\n}\nfor (const model of report.models_without_offer) lines.push(model + ' · kein vergleichbares Angebot');\n\nlines.push('', 'Preisänderungen seit dem letzten verfügbaren Preis je Lieferant');\nif (!report.price_changes.length) lines.push('Keine Preisänderungen festgestellt.');\nif (report.offers_without_previous_price) {\n  lines.push(report.offers_without_previous_price + ' Angebote ohne früheren Vergleichspreis.');\n}\nfor (const change of report.price_changes) {\n  const net = price(change.previous_net) + ' → ' + price(change.current_net);\n  const gross = price(change.previous_gross) + ' → ' + price(change.current_gross);\n  lines.push(change.model_number + ' · ' + change.supplier + ' · ' + net + ' netto / ' + gross + ' brutto je Stück');\n}\n\nif (body.failures?.length) {\n  lines.push('', 'Fehlgeschlagene Abrufe');\n  for (const failure of body.failures) {\n    lines.push([failure.model_number, failure.supplier, failure.error].filter(Boolean).join(' · '));\n  }\n}\n\nconst items = [];\nlet text = headline;\nfor (const line of lines) {\n  const safeLine = line.length > 3000 ? line.slice(0, 2999) + '…' : line;\n  if (text.length + 1 + safeLine.length > 3500) {\n    items.push({ json: { text } });\n    text = headline + ' · Fortsetzung';\n  }\n  text += '\\n' + safeLine;\n}\nitems.push({ json: { text } });\nreturn items;"
       }
     },
     {
@@ -119,14 +119,14 @@
       "main": [
         [
           {
-            "node": "Prepare failure notification",
+            "node": "Prepare daily price report",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Prepare failure notification": {
+    "Prepare daily price report": {
       "main": [
         [
           {

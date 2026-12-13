@@ -38,17 +38,21 @@ def save_run(db, run_id, status, products, failures):
         )
 
 
+def latest_products_for_models(db, model_numbers):
+    rows = db.execute(
+        """
+        SELECT DISTINCT ON (model_number, supplier, currency) product
+        FROM price_snapshots WHERE model_number = ANY(%s)
+        ORDER BY model_number, supplier, currency, observed_at DESC, run_id DESC
+        """,
+        (model_numbers,),
+    ).fetchall()
+    return [row["product"] for row in rows]
+
+
 def latest_products(model_number):
     with connect() as db:
-        rows = db.execute(
-            """
-            SELECT DISTINCT ON (supplier, currency) product
-            FROM price_snapshots WHERE model_number = %s
-            ORDER BY supplier, currency, observed_at DESC, run_id DESC
-            """,
-            (model_number,),
-        ).fetchall()
-    return [row["product"] for row in rows]
+        return latest_products_for_models(db, [model_number])
 
 
 def historical_products(model_number, since):

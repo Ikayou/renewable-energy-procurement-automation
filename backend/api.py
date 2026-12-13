@@ -10,6 +10,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 
 import database
+from catalog import load_catalog
 from comparison import compare_suppliers, get_price_tier
 from pipeline import run_scrape
 
@@ -48,6 +49,18 @@ def eligible_products(products, quantity):
         except ValueError:
             continue
         yield product
+
+
+@app.get("/api/catalog")
+def catalog():
+    configuration = load_catalog()
+    return {
+        "report_quantity": configuration.report_quantity,
+        "products": [
+            {"model_number": product.model_number, "name": product.name}
+            for product in configuration.products
+        ],
+    }
 
 
 @app.get("/api/comparison")

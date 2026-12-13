@@ -1,8 +1,9 @@
 import re
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from datetime import datetime, timezone
 
 from browser import get_page, open_product
+from comparison import calculate_net_price
 
 
 URL = (
@@ -27,36 +28,25 @@ def parse_quantity(text):
 
     text = " ".join(text.split())
 
-    match = re.fullmatch(r"(bis|ab)\s+(\d+)\s+Stück", text)
+    bounded = re.fullmatch(r"(\d+)\s*[-–]\s*(\d+)\s*Stück", text)
+    if bounded:
+        minimum, maximum = map(int, bounded.groups())
+        if minimum <= maximum:
+            return minimum, maximum
 
+    match = re.fullmatch(r"(bis|ab)\s+(\d+)\s*Stück", text, re.IGNORECASE)
     if not match:
         raise ValueError(f"Unbekannte Mengenangabe: {text}")
 
     quantity = int(match.group(2))
-
-    if match.group(1) == "bis":
-        return 1, quantity
-
-    return quantity, None
+    return (1, quantity) if match.group(1).lower() == "bis" else (quantity, None)
 
 
-def calculate_net_price(gross_price, vat_percent):
-
-    net_price = gross_price / (
-        Decimal("1") + Decimal(vat_percent) / Decimal("100")
-    )
-
-    return net_price.quantize(
-        Decimal("0.01"),
-        rounding=ROUND_HALF_UP
-    )
-
-
-def scrape():
+def scrape(url=URL):
 
     with get_page() as page:
 
-        open_product(page, URL)
+        open_product(page, url)
 
         # Produktname
         name = page.locator(
@@ -118,19 +108,22 @@ def scrape():
             })
 
         # Verfügbarkeit
-        stock = page.locator(
-            ".stockFlag"
-        ).first.inner_text().strip()
+        stock_text = page.locator(".stockFlag").first.inner_text().strip()
+        stock = stock_text.splitlines()[0].strip()
+        minimum_match = re.search(r"Mindestbestellmenge:\s*(\d+)", stock_text)
+        minimum_order_quantity = int(minimum_match.group(1)) if minimum_match else 1
 
-        stock = stock.split("\n")[0].strip()
-
-        # Modellnummer
-        model_match = re.search(r"\(([^()]+)\)", name)
+        model_match = re.search(r"\(([A-Z0-9][A-Z0-9.-]*\d[A-Z0-9.-]*)\)", name)
         model_number = model_match.group(1) if model_match else None
-
-        # Leistung
         power_match = re.search(r"(\d+)\s*Watt", name)
         power_wp = int(power_match.group(1)) if power_match else None
+
+        # Trina pages show the series and wattage separately in the title.
+        trina = re.search(r"TSM-(NEG[A-Z0-9.]+)\s*-\s*(\d{3})\b", name, re.IGNORECASE)
+        if trina:
+            series, watts = trina.groups()
+            model_number = f"TSM-{watts}{series}"
+            power_wp = int(watts)
 
         return {
             "supplier": "Sauerländer Solarmarkt",
@@ -142,8 +135,9 @@ def scrape():
             "currency": "EUR",
             "vat_percent": vat_percent,
             "price_tiers": price_tiers,
+            "minimum_order_quantity": minimum_order_quantity,
             "availability": stock,
             "delivery_time": None,
-            "product_url": URL,
+            "product_url": url,
             "scraped_at": datetime.now(timezone.utc).isoformat()
         }

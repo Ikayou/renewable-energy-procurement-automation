@@ -11,11 +11,11 @@ URL = (
 )
 
 
-def scrape():
+def scrape(url=URL):
 
     with get_page() as page:
 
-        open_product(page, URL)
+        open_product(page, url)
 
         # Produktname
         name = page.locator(
@@ -32,20 +32,17 @@ def scrape():
             'meta[itemprop="mpn"]'
         ).first.get_attribute("content")
 
-        # EAN
-        ean = page.locator(
-            'meta[itemprop="gtin13"]'
-        ).first.get_attribute("content")
+        # Manche Anbieter lassen den EAN-Eintrag leer.
+        ean_tag = page.locator('meta[itemprop="gtin13"]').first
+        ean = ean_tag.get_attribute("content") if ean_tag.count() else None
 
         # Artikelnummer
         supplier_product_id = page.locator(
             '[itemprop="sku"]'
         ).first.text_content().strip()
 
-        # Gewicht
-        weight = page.locator(
-            'meta[itemprop="weight"]'
-        ).first.get_attribute("content")
+        weight_tag = page.locator('meta[itemprop="weight"]').first
+        weight = weight_tag.get_attribute("content") if weight_tag.count() else None
 
         # Leistung
         power_match = re.search(
@@ -148,7 +145,7 @@ def scrape():
             "price_tiers": price_tiers,
             "availability": availability,
             "delivery_time": None,
-            "product_url": URL,
+            "product_url": url,
             "scraped_at": datetime.now(
                 timezone.utc
             ).isoformat()

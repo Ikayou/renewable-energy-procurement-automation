@@ -1,18 +1,16 @@
 import logging
 import time
+from datetime import datetime, timezone
+from functools import partial
 from uuid import uuid4
 
 from browser import BrowserTimeout, RetryableScrapeError, screenshot_name
-from database import connect, save_run
+from catalog import SUPPLIERS, load_catalog
+from database import connect, latest_products_for_models, save_run
 from normalizer import normalize_product
-from scrapers.mg_solar import scrape as scrape_mg_solar
-from scrapers.sauerlaender import scrape as scrape_sauerlaender
+from report import daily_report
 
 logger = logging.getLogger(__name__)
-SCRAPERS = {
-    "sauerlaender": ("Sauerländer Solarmarkt", scrape_sauerlaender),
-    "mg_solar": ("mg-solar-shop", scrape_mg_solar),
-}
 
 
 def collect(slug, scrape, run_id):
@@ -42,12 +40,28 @@ def run_scrape():
             if not locked:
                 return None
 
-            for slug, (supplier, scrape) in SCRAPERS.items():
-                try:
-                    products.append(collect(slug, scrape, run_id))
-                except Exception as error:
-                    logger.error("run=%s supplier=%s failed: %s", run_id, slug, error)
-                    failures.append({"supplier": supplier, "error": str(error)[:300]})
+            catalog = load_catalog()
+            for item in catalog.products:
+                for offer in item.offers:
+                    supplier, _, scrape = SUPPLIERS[offer.supplier]
+                    slug = f"{offer.supplier}-{len(products) + len(failures) + 1}"
+                    try:
+                        product = collect(slug, partial(scrape, offer.url), run_id)
+                        if product["model_number"] != item.model_number:
+                            raise ValueError(f"Unexpected model: {product['model_number']}")
+                        if product["supplier"] != supplier:
+                            raise ValueError(f"Unexpected supplier: {product['supplier']}")
+                        products.append(product)
+                    except Exception as error:
+                        logger.error("run=%s supplier=%s model=%s failed: %s",
+                                     run_id, supplier, item.model_number, error)
+                        failures.append({
+                            "supplier": supplier, "model_number": item.model_number,
+                            "error": str(error)[:300],
+                        })
+
+            previous = latest_products_for_models(db, [item.model_number for item in catalog.products])
+            report = daily_report(catalog, products, previous)
 
             status = "success"
             if failures:
@@ -56,5 +70,6 @@ def run_scrape():
 
     logger.info("run=%s status=%s saved=%s", run_id, status, len(products))
     return {
-        "run_id": run_id, "status": status, "saved": len(products), "failures": failures
+        "run_id": run_id, "status": status, "saved": len(products), "failures": failures,
+        "observed_at": datetime.now(timezone.utc), "report": report
     }

@@ -7,6 +7,8 @@ MANUFACTURERS = {
 
 AVAILABILITY = {
     "auf lager": "IN_STOCK",
+    "sofort lieferbar": "IN_STOCK",
+    "begrenzt verfügbar": "IN_STOCK",
     "auf anfrage": "ON_REQUEST",
     "nicht mehr verfügbar": "UNAVAILABLE",
     "vorübergehend nicht verfügbar": "OUT_OF_STOCK"
@@ -26,7 +28,7 @@ def normalize_product(product):
     )
 
     product["availability_status"] = AVAILABILITY.get(
-        availability,
+        availability.split(",", 1)[0].strip(),
         "UNKNOWN"
     )
 

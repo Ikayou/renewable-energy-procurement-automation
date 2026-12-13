@@ -20,10 +20,15 @@ type Offer = Observation & {
 };
 
 type Price = Observation & { net_price: string; gross_price: string };
+type Catalog = {
+  report_quantity: number;
+  products: { model_number: string; name: string }[];
+};
+
 type Run = {
   status: "success" | "partial" | "failed";
   finished_at: string;
-  failures: { supplier: string; error: string }[];
+  failures: { supplier: string; model_number?: string; error: string }[];
 };
 
 const date = new Intl.DateTimeFormat("de-DE", {
@@ -32,7 +37,11 @@ const date = new Intl.DateTimeFormat("de-DE", {
 const runLabel = {
   success: "Erfolgreich", partial: "Teilweise erfolgreich", failed: "Fehlgeschlagen",
 };
-const initialQuery = { model: "JKM440N-54HL4R-V", quantity: 100, days: 30 };
+const historyDays = 30;
+const fallbackCatalog: Catalog = {
+  report_quantity: 36,
+  products: [{ model_number: "JKM440N-54HL4R-V", name: "Jinko Tiger Neo 440 Wp" }],
+};
 
 function money(amount: string, currency: string) {
   return new Intl.NumberFormat("de-DE", { style: "currency", currency }).format(Number(amount));
@@ -45,10 +54,24 @@ async function get<T>(path: string, signal: AbortSignal): Promise<T> {
 }
 
 function App() {
-  const [query, setQuery] = useState(initialQuery);
+  const [query, setQuery] = useState<{ model: string; quantity: number; days: number }>();
+  const [catalog, setCatalog] = useState<Catalog>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    get<Catalog>("/api/catalog", controller.signal)
+      .catch(() => fallbackCatalog)
+      .then(config => {
+        if (controller.signal.aborted) return;
+        setCatalog(config);
+        setQuery({ model: config.products[0].model_number, quantity: config.report_quantity, days: historyDays });
+      });
+    return () => controller.abort();
+  }, []);
   const [data, setData] = useState<{ offers: Offer[]; prices: Price[]; run: Run | null }>();
   const [error, setError] = useState("");
   useEffect(() => {
+    if (!query) return;
     const controller = new AbortController();
     const params = new URLSearchParams({
       model_number: query.model, quantity: String(query.quantity),
@@ -81,20 +104,23 @@ function App() {
     </div></header>
     <main className="wrap">
       <h1>Lieferantenvergleich</h1>
-      <form className="panel filters" onSubmit={submit}>
+      {catalog && <form className="panel filters" onSubmit={submit}>
         <label>Hersteller-Artikelnummer
-          <input name="model" defaultValue={initialQuery.model} required maxLength={100} pattern=".*\S.*" />
+          <input name="model" list="catalog-models" defaultValue={catalog.products[0].model_number} required maxLength={100} pattern=".*\S.*" />
+          <datalist id="catalog-models">
+            {catalog.products.map(item => <option key={item.model_number} value={item.model_number}>{item.name}</option>)}
+          </datalist>
         </label>
         <label>Bestellmenge
-          <input name="quantity" type="number" defaultValue={initialQuery.quantity} required min={1} step={1} />
+          <input name="quantity" type="number" defaultValue={catalog.report_quantity} required min={1} step={1} />
         </label>
         <label>Preisverlauf
-          <select name="days" defaultValue={initialQuery.days}>
+          <select name="days" defaultValue={historyDays}>
             {[7, 30, 90, 365].map(days => <option key={days} value={days}>{days} Tage</option>)}
           </select>
         </label>
         <button>Vergleichen</button>
-      </form>
+      </form>}
       {error && <p className="notice" role="alert">{error}</p>}
       {!data && !error && <p role="status">Daten werden geladen …</p>}
       {data && <>
@@ -104,7 +130,7 @@ function App() {
             : "Es wurde noch kein Abruf ausgeführt."}
         </p>
         {!!data.run?.failures.length && <ul className="notice">
-          {data.run.failures.map(failure => <li key={failure.supplier}>{failure.supplier} · {failure.error}</li>)}
+          {data.run.failures.map(failure => <li key={JSON.stringify([failure.supplier, failure.model_number])}>{[failure.supplier, failure.model_number, failure.error].filter(Boolean).join(" · ")}</li>)}
         </ul>}
         <section>
           <h2>Aktuelle Angebote</h2>

@@ -1,0 +1,59 @@
+{
+  "report_quantity": 36,
+  "products": [
+    {
+      "model_number": "JKM440N-54HL4R-V",
+      "name": "Jinko Tiger Neo 440 Wp",
+      "offers": [
+        {
+          "supplier": "sauerlaender",
+          "url": "https://sauerlaender-solarmarkt.de/Photovoltaik/Solarmodule/Jinko-Solar-Tiger-Neo-N-Type-54HL4R-V-440-Watt-JKM440N-54HL4R-V.html"
+        },
+        {
+          "supplier": "mg_solar",
+          "url": "https://www.mg-solar-shop.de/jinko-tiger-neo-440-wp-n-type-solarmodul-54hl4r-v"
+        },
+        {
+          "supplier": "dini_energy",
+          "url": "https://dinienergy.com/de-de/produkte/photovoltaikmodul-jinko-jkm440n-54hl4r-v"
+        }
+      ]
+    },
+    {
+      "model_number": "TSM-465NEG9R.28",
+      "name": "Trina Vertex S+ 465 Wp",
+      "offers": [
+        {
+          "supplier": "sauerlaender",
+          "url": "https://sauerlaender-solarmarkt.de/Photovoltaik/Solarmodule/Trina-Solar/Trina-Vertex-S-TSM-NEG9R-28-465-BFR-Glas-Glas.html"
+        },
+        {
+          "supplier": "mg_solar",
+          "url": "https://www.mg-solar-shop.de/trina-solar-vertex-splus-465-wp-glas-glas-solarmodul-tsm-neg9r-28"
+        },
+        {
+          "supplier": "dini_energy",
+          "url": "https://dinienergy.com/de-de/produkte/solarmodul-trina-tsm-465neg9r-28"
+        }
+      ]
+    },
+    {
+      "model_number": "TSM-470NEG9R.28",
+      "name": "Trina Vertex S+ 470 Wp",
+      "offers": [
+        {
+          "supplier": "sauerlaender",
+          "url": "https://sauerlaender-solarmarkt.de/Photovoltaik/Solarmodule/Trina-Vertex-S-TSM-NEG9R-28-470-BFR-Glas-Glas.html"
+        },
+        {
+          "supplier": "mg_solar",
+          "url": "https://www.mg-solar-shop.de/trina-solar-vertex-splus-470-wp-glas-glas-solarmodul-tsm-neg9r-28"
+        },
+        {
+          "supplier": "dini_energy",
+          "url": "https://dinienergy.com/de-de/produkte/solarmodul-trina-tsm-470neg9r-28"
+        }
+      ]
+    }
+  ]
+}
