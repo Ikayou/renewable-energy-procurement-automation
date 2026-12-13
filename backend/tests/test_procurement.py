@@ -1,5 +1,6 @@
 import os
-from datetime import datetime, timezone
+from decimal import Decimal
+from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
@@ -9,7 +10,11 @@ from psycopg import sql
 import database
 import pipeline
 from catalog import Catalog
+from comparison import compare_suppliers
+from delivery import delivery_date, delivery_range
+from insights import price_signal
 from report import daily_report
+from shipping import shipping_cost
 from scrapers.sauerlaender import parse_quantity
 from api import app
 from browser import BrowserTimeout, open_product, screenshot_name
@@ -111,9 +116,9 @@ def test_api_keeps_price_history_and_last_known_offer(client, monkeypatch):
     })
     monkeypatch.setattr(pipeline, "load_catalog", lambda: catalog)
     monkeypatch.setitem(pipeline.SUPPLIERS, "sauerlaender",
-                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url: product(supplier_a)))
+                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url, **_: product(supplier_a)))
     monkeypatch.setitem(pipeline.SUPPLIERS, "mg_solar",
-                        (supplier_b, "www.mg-solar-shop.de", lambda url: product(supplier_b, "70.00")))
+                        (supplier_b, "www.mg-solar-shop.de", lambda url, **_: product(supplier_b, "70.00")))
     response = client.post("/api/scrape", headers=headers)
     assert response.status_code == 200
     assert response.json()["status"] == "success"
@@ -122,11 +127,11 @@ def test_api_keeps_price_history_and_last_known_offer(client, monkeypatch):
     assert response.json()["report"]["cheapest_products"][0]["supplier"] == supplier_b
     assert response.json()["report"]["price_changes"] == []
 
-    def blocked(url):
+    def blocked(url, **_):
         raise RuntimeError("HTTP 403")
 
     monkeypatch.setitem(pipeline.SUPPLIERS, "sauerlaender",
-                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url: product(supplier_a, "60.00")))
+                        (supplier_a, "sauerlaender-solarmarkt.de", lambda url, **_: product(supplier_a, "60.00")))
     monkeypatch.setitem(pipeline.SUPPLIERS, "mg_solar",
                         (supplier_b, "www.mg-solar-shop.de", blocked))
     response = client.post("/api/scrape", headers=headers)
@@ -146,6 +151,10 @@ def test_api_keeps_price_history_and_last_known_offer(client, monkeypatch):
         {"supplier": supplier_b, "model_number": "MOD-123", "error": "HTTP 403"}
     ]
     assert client.get("/api/comparison", params=dict(params, quantity=0)).status_code == 422
+    # Testprodukte haben kein Gewicht: Versand unbekannt, Rangfolge nach Warenwert.
+    assert comparison[0]["shipping_note"] == "Artikelgewicht unbekannt"
+    signal = client.get("/api/price-signal", params=params).json()
+    assert signal == {"status": "INSUFFICIENT_HISTORY", "days": 30, "current_unit_net": "60.00"}
 
 
 @pytest.mark.parametrize(("label", "expected"), [
@@ -188,3 +197,119 @@ def test_daily_report_compares_current_offers_only_and_respects_minimums():
     assert report["models_without_offer"] == [third.model_number]
     assert len(report["price_changes"]) == 1
     assert report["price_changes"][0]["current_net"] == "70.00"
+
+
+def module(supplier, net, **details):
+    return {
+        **product(supplier, net), "model_number": "MOD-123", "category": "Solarmodul",
+        "availability_status": "IN_STOCK", "weight_kg": "22", **details,
+    }
+
+
+@pytest.mark.parametrize(("quantity", "gross"), [
+    # 22 kg -> 9 € + Klasse K 100 € + Modulzuschlag 60 €
+    (1, "169.00"),
+    # 6 Module = 132 kg -> 39 € + 100 € + 60 €
+    (6, "199.00"),
+    # 10 Module = 220 kg -> 59 € + 100 € + 40 €
+    (10, "199.00"),
+    # 36 Module = 792 kg -> 79 € + 100 €, kein Modulzuschlag
+    (36, "179.00"),
+])
+def test_sauerlaender_shipping_follows_published_table(quantity, gross):
+    offer = module("Sauerländer Solarmarkt", "80.00", shipping_class="K")
+    cost = shipping_cost(offer, quantity)
+    assert cost["gross"] == gross
+    assert cost["net"] == str((Decimal(gross) / Decimal("1.19")).quantize(Decimal("0.01")))
+
+
+@pytest.mark.parametrize(("quantity", "gross"), [
+    (1, "79.00"),     # Spedition: mindestens Stufe bis 100 kg
+    (36, "225.00"),   # 792 kg
+    (114, None),      # 2.508 kg: nur auf Anfrage
+])
+def test_mg_solar_shipping_uses_freight_minimum_and_limit(quantity, gross):
+    offer = module("mg-solar-shop", "80.00", shipping_method="Spedition")
+    assert shipping_cost(offer, quantity)["gross"] == gross
+
+
+def test_dini_shipping_uses_postcode_check():
+    checked = module("DINI ENERGY", "80.00", weight_kg=None, shipping_check={
+        "postcode": "10115", "quantity": 36, "deliverable": True,
+        "method": "Standardversand", "gross": "0.00",
+    })
+    assert shipping_cost(checked, 36)["gross"] == "0.00"
+    unchecked = module("DINI ENERGY", "80.00", weight_kg=None)
+    assert shipping_cost(unchecked, 36)["gross"] == "0.00"
+    blocked = dict(checked, shipping_check={**checked["shipping_check"], "deliverable": False})
+    assert shipping_cost(blocked, 36)["net"] is None
+
+
+def test_comparison_ranks_by_total_including_shipping():
+    cheap_but_costly_freight = module("Sauerländer Solarmarkt", "70.00", shipping_class="P")
+    free_freight = module("DINI ENERGY", "72.00", weight_kg=None, shipping_check={
+        "postcode": "10115", "quantity": 10, "deliverable": True,
+        "method": "Standardversand", "gross": "0.00",
+    })
+    unknown = module("mg-solar-shop", "10.00", weight_kg=None)
+    offers = compare_suppliers(
+        [cheap_but_costly_freight, unknown, free_freight], "MOD-123", 10
+    )
+    assert [offer["supplier"] for offer in offers] == [
+        "DINI ENERGY", "Sauerländer Solarmarkt", "mg-solar-shop",
+    ]
+    assert offers[0]["landed_total_net"] == "720.00"
+    assert offers[0]["landed_unit_price_net"] == "72.00"
+    assert offers[2]["landed_total_net"] is None
+
+
+def test_delivery_parsing():
+    assert delivery_range("Auf Lager, Lieferzeit: 5-7 Werktage (Ausland abweichend)") == {
+        "min_days": 5, "max_days": 7, "unit": "Werktage",
+        "text": "Auf Lager, Lieferzeit: 5-7 Werktage (Ausland abweichend)",
+    }
+    assert delivery_range("Sofort lieferbar, bei uns lagernd") is None
+    estimate = delivery_date(
+        "Echtzeitüberweisung: voraussichtliche Lieferung am Freitag, 18. Dezember", date(2026, 12, 13)
+    )
+    assert (estimate["min_days"], estimate["expected_date"]) == (5, "2026-12-18")
+    next_year = delivery_date("voraussichtliche Lieferung am Montag, 4. Januar", date(2026, 12, 30))
+    assert next_year["expected_date"] == "2027-01-04"
+
+
+def test_price_signal_compares_with_thirty_day_low():
+    now = datetime(2026, 12, 13, tzinfo=timezone.utc)
+
+    def seen(net, days_ago):
+        return dict(module("A", net), scraped_at=(now - timedelta(days=days_ago)).isoformat())
+
+    history = [seen("70.00", 20), seen("75.00", 10), seen("60.00", 40)]
+    assert price_signal([seen("69.00", 0)], history, 10, now)["status"] == "AT_LOW"
+    near = price_signal([seen("71.00", 0)], history, 10, now)
+    assert (near["status"], near["low_unit_net"], near["percent_above_low"]) == ("NEAR_LOW", "70.00", "1.4")
+    assert price_signal([seen("80.00", 0)], history, 10, now)["status"] == "ABOVE_LOW"
+    assert price_signal([seen("80.00", 0)], [seen("70.00", 3)], 10, now)["status"] == "INSUFFICIENT_HISTORY"
+    assert price_signal([], history, 10, now)["status"] == "NO_OFFER"
+
+
+def test_daily_report_alerts_on_landed_unit_price():
+    catalog = Catalog.model_validate({
+        "report_quantity": 10,
+        "products": [{
+            "model_number": "MOD-123", "name": "Module", "alert_unit_price_net": "75",
+            "offers": [{"supplier": "dini_energy", "url": "https://dinienergy.com/product"}],
+        }],
+    })
+    offer = module("DINI ENERGY", "72.00", weight_kg=None, shipping_check={
+        "postcode": "10115", "quantity": 10, "deliverable": True,
+        "method": "Standardversand", "gross": "0.00",
+    })
+    report = daily_report(catalog, [offer], [], [], datetime.now(timezone.utc))
+    assert report["price_alerts"] == [{
+        "name": "Module", "model_number": "MOD-123", "supplier": "DINI ENERGY",
+        "landed_unit_price_net": "72.00", "alert_unit_price_net": "75",
+        "product_url": "https://example.com/product",
+    }]
+    assert report["price_signals"][0]["status"] == "INSUFFICIENT_HISTORY"
+    catalog.products[0].alert_unit_price_net = Decimal("71")
+    assert daily_report(catalog, [offer], [])["price_alerts"] == []

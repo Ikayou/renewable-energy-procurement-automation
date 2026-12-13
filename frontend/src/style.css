@@ -2,6 +2,12 @@
   font: 16px/1.5 system-ui, sans-serif;
   color: #172f2a;
   background: #f3f6f1;
+  /* Kategoriale Reihenfolge (Lieferanten); Werte aus der validierten Referenzpalette */
+  --series-1: #257de0;
+  --series-2: #f47230;
+  --series-3: #00b894;
+  --series-other: #8a9a92;
+  --surface-1: #ffffff;
 }
 * { box-sizing: border-box; }
 body { margin: 0; }
@@ -33,3 +39,21 @@ a { color: #145844; }
 .empty { padding: 1rem; }
 @media (max-width: 720px) { .filters { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 430px) { .filters { grid-template-columns: 1fr; } }
+td small { display: block; color: #4f6159; font-size: .75rem; white-space: normal; max-width: 16rem; }
+.hint { color: #4f6159; font-size: .8125rem; margin: .5rem 0 0; }
+.signal { padding: 1rem 1.25rem; margin-top: 1.5rem; }
+.signal h2 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.signal-status { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.signal-detail { margin: .35rem 0 0; font-size: .9rem; }
+.chart-panel { padding: 1rem 1.25rem; margin-bottom: 1rem; }
+.chart { margin: .5rem 0 0; }
+.chart-frame { position: relative; }
+.chart-frame > svg { display: block; overflow: visible; }
+.chart .grid { stroke: #e4ebe5; stroke-width: 1; }
+.chart .axis { fill: #4f6159; font-size: 12px; }
+.chart .crosshair { stroke: #4f6159; stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+.legend { display: flex; flex-wrap: wrap; gap: .25rem 1.25rem; list-style: none; padding: 0; margin: 0; font-size: .8125rem; }
+.legend li { display: flex; align-items: center; gap: .4rem; }
+.tooltip { position: absolute; top: .5rem; pointer-events: none; background: white; border: 1px solid #d6e0d9; border-radius: .5rem; padding: .5rem .75rem; font-size: .8125rem; box-shadow: 0 4px 12px rgb(0 0 0 / .08); white-space: nowrap; }
+.tooltip-row { display: flex; align-items: center; gap: .4rem; margin-top: .2rem; }
+.tooltip-value { margin-left: auto; padding-left: 1rem; font-variant-numeric: tabular-nums; font-weight: 650; }

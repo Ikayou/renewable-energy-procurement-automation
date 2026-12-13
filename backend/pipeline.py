@@ -1,13 +1,14 @@
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 from uuid import uuid4
 
 from browser import BrowserTimeout, RetryableScrapeError, screenshot_name
 from catalog import SUPPLIERS, load_catalog
-from database import connect, latest_products_for_models, save_run
+from database import connect, historical_products_for_models, latest_products_for_models, save_run
 from normalizer import normalize_product
+from insights import SIGNAL_DAYS
 from report import daily_report
 
 logger = logging.getLogger(__name__)
@@ -46,7 +47,10 @@ def run_scrape():
                     supplier, _, scrape = SUPPLIERS[offer.supplier]
                     slug = f"{offer.supplier}-{len(products) + len(failures) + 1}"
                     try:
-                        product = collect(slug, partial(scrape, offer.url), run_id)
+                        product = collect(slug, partial(
+                            scrape, offer.url, postcode=catalog.delivery_postcode,
+                            quantity=catalog.report_quantity,
+                        ), run_id)
                         if product["model_number"] != item.model_number:
                             raise ValueError(f"Unexpected model: {product['model_number']}")
                         if product["supplier"] != supplier:
@@ -60,8 +64,11 @@ def run_scrape():
                             "error": str(error)[:300],
                         })
 
-            previous = latest_products_for_models(db, [item.model_number for item in catalog.products])
-            report = daily_report(catalog, products, previous)
+            models = [item.model_number for item in catalog.products]
+            now = datetime.now(timezone.utc)
+            previous = latest_products_for_models(db, models)
+            history = historical_products_for_models(db, models, now - timedelta(days=SIGNAL_DAYS))
+            report = daily_report(catalog, products, previous, history, now)
 
             status = "success"
             if failures:

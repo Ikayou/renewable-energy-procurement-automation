@@ -12,7 +12,9 @@ from fastapi.responses import JSONResponse
 import database
 from catalog import load_catalog
 from comparison import compare_suppliers, get_price_tier
+from insights import SIGNAL_DAYS, price_signal
 from pipeline import run_scrape
+from report import UNAVAILABLE
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger(__name__)
@@ -92,6 +94,19 @@ def history(
         }
         for product in eligible_products(products, quantity)
     ]
+
+
+@app.get("/api/price-signal")
+def signal(model_number: Model, quantity: Quantity = 100):
+    """Vergleicht den günstigsten verfügbaren Stückpreis mit dem 30-Tage-Tief."""
+    model = model_number.strip().upper()
+    now = datetime.now(timezone.utc)
+    current = [
+        product for product in database.latest_products(model)
+        if product["availability_status"] not in UNAVAILABLE
+    ]
+    history = database.historical_products(model, now - timedelta(days=SIGNAL_DAYS))
+    return price_signal(current, history, quantity, now)
 
 
 @app.get("/api/runs/latest")

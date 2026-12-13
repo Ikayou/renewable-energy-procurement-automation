@@ -1,6 +1,6 @@
 # Automatisierte Beschaffung für erneuerbare Energien
 
-Das Projekt vergleicht die Preise von Sauerländer Solarmarkt, mg-solar-shop und DINI ENERGY nach Herstellerartikelnummer und Bestellmenge. PostgreSQL speichert den Preisverlauf. Die Daten lassen sich über FastAPI und das deutschsprachige Dashboard abrufen. Der Katalog enthält das Jinko-Tiger-Neo-Modul `JKM440N-54HL4R-V` und die Trina-Vertex-S+-Module `TSM-465NEG9R.28` und `TSM-470NEG9R.28`.
+Das Projekt vergleicht die Preise von Sauerländer Solarmarkt, mg-solar-shop und DINI ENERGY nach Herstellerartikelnummer und Bestellmenge, einschließlich Versandkosten und Lieferzeit. PostgreSQL speichert den Preisverlauf. Die Daten lassen sich über FastAPI und das deutschsprachige Dashboard abrufen. Der Katalog enthält das Jinko-Tiger-Neo-Modul `JKM440N-54HL4R-V` und die Trina-Vertex-S+-Module `TSM-465NEG9R.28` und `TSM-470NEG9R.28`.
 
 ```mermaid
 flowchart LR
@@ -14,7 +14,7 @@ flowchart LR
 
     n8n -- "1. Abruf starten" --> api
     api --> scraper
-    scraper -- "2. Preise, Bestellgrenzen,<br/>Verfügbarkeit auslesen" --> shops
+    scraper -- "2. Preise, Versand, Lieferzeit,<br/>Verfügbarkeit auslesen" --> shops
     scraper -- "3. speichern" --> db
     api -- "4. Bericht" --> n8n
     n8n -- "5. senden" --> telegram
@@ -28,15 +28,19 @@ flowchart LR
 
 1. Wählen Sie unter **Hersteller-Artikelnummer** ein Modell aus.
 2. Geben Sie unter **Bestellmenge** die gewünschte Stückzahl ein und klicken Sie auf **Vergleichen**.
-3. Vergleichen Sie die **Nettogesamtpreise** und prüfen Sie Verfügbarkeit und Erfassungszeitpunkt. Ein Klick auf den Lieferantennamen öffnet das zugehörige Angebot.
+3. Vergleichen Sie die Spalte **Gesamt netto inkl. Versand** und prüfen Sie Versandkosten, Verfügbarkeit, Lieferzeit und Erfassungszeitpunkt. Unter dem Versandbetrag steht, wie er ermittelt wurde. Ein Klick auf den Lieferantennamen öffnet das zugehörige Angebot.
 
 ![Lieferantenvergleich für 36 Trina-Module mit Stückpreisen, Gesamtpreisen, Mehrwertsteuer und Verfügbarkeit](docs/images/lieferantenvergleich.png)
 
-*Beispiel mit dem Trina Vertex S+ 465 Wp. Die Tabelle ist nach Nettogesamtpreis für die gewählte Menge sortiert.*
+*Beispiel mit dem Trina Vertex S+ 465 Wp. Die Tabelle ist nach dem Nettogesamtpreis inklusive Versand für die gewählte Menge sortiert. Angebote mit unbekannten Versandkosten stehen am Ende.*
+
+### Kaufzeitpunkt einschätzen
+
+Der Bereich **Kaufzeitpunkt** vergleicht den günstigsten verfügbaren Netto-Stückpreis mit dem Tief und dem Hoch der letzten 30 Tage. Die Einstufung lautet *Auf dem 30-Tage-Tief*, *Nahe am 30-Tage-Tief* (höchstens 2 % darüber) oder *Über dem 30-Tage-Tief*. Liegt die älteste Erfassung weniger als sieben Tage zurück, erscheint *Noch zu wenig Preisverlauf*. Grundlage ist der Artikelpreis ohne Versand, weil ältere Erfassungen kein Artikelgewicht enthalten.
 
 ### Preisverlauf prüfen
 
-Wählen Sie unter **Preisverlauf** einen Zeitraum und klicken Sie erneut auf **Vergleichen**. Die Verlaufstabelle zeigt je Lieferant und Erfassungszeitpunkt die für die gewählte Menge geltenden Stückpreise. Die Angaben sind Momentaufnahmen der jeweiligen Abrufe.
+Wählen Sie unter **Preisverlauf** einen Zeitraum und klicken Sie erneut auf **Vergleichen**. Das Liniendiagramm zeigt den Netto-Stückpreis ohne Versand je Lieferant. Wenn Sie mit der Maus über das Diagramm fahren, sehen Sie die Preise des nächstgelegenen Abrufs. Die Verlaufstabelle darunter zeigt je Lieferant und Erfassungszeitpunkt die für die gewählte Menge geltenden Stückpreise. Die Angaben sind Momentaufnahmen der jeweiligen Abrufe.
 
 ![Ausschnitt aus dem Preisverlauf mit Erfassungszeitpunkt, Lieferant, Netto- und Bruttostückpreis und Mehrwertsteuer](docs/images/preisverlauf.png)
 
@@ -44,13 +48,27 @@ Wählen Sie unter **Preisverlauf** einen Zeitraum und klicken Sie erneut auf **V
 
 ## Tagesbericht und Produktkatalog
 
-Der Telegram-Tagesbericht enthält die günstigsten Modelle im aktuellen Abruf sowie das günstigste Angebot je Modell mit Lieferant und Produktlink. Bei Gleichstand nennt er die Anbieter mit demselben Nettopreis. Er vergleicht EUR-Angebote für dieselbe Menge, ohne Versandkosten. Die voreingestellte Berichtsmenge von 36 Stück lässt sich über `report_quantity` im Katalog ändern. Der Bericht weist Preisänderungen gegenüber der letzten erfolgreichen Erfassung desselben Angebots aus. Fehlende Vergleichspreise und fehlgeschlagene Abrufe werden angezeigt. Angebote außerhalb der veröffentlichten Bestellgrenzen oder mit ausdrücklich fehlender Verfügbarkeit kommen für die Rangliste nicht infrage.
+Der Telegram-Tagesbericht enthält die günstigsten Modelle im aktuellen Abruf sowie das günstigste Angebot je Modell mit Lieferant und Produktlink. Bei Gleichstand nennt er die Anbieter mit demselben Nettopreis. Er vergleicht EUR-Angebote für dieselbe Menge, einschließlich der geschätzten Versandkosten, und nennt die Lieferzeit. Der Abschnitt **Kaufzeitpunkt** zeigt je Modell die Einstufung gegenüber den letzten 30 Tagen. Die voreingestellte Berichtsmenge von 36 Stück lässt sich über `report_quantity` im Katalog ändern. Der Bericht weist Preisänderungen gegenüber der letzten erfolgreichen Erfassung desselben Angebots aus. Fehlende Vergleichspreise und fehlgeschlagene Abrufe werden angezeigt. Angebote außerhalb der veröffentlichten Bestellgrenzen oder mit ausdrücklich fehlender Verfügbarkeit kommen für die Rangliste nicht infrage.
+
+Mit `alert_unit_price_net` legen Sie je Produkt einen Zielpreis fest, zum Beispiel `"alert_unit_price_net": "60.00"`. Erreicht oder unterschreitet das günstigste Angebot diesen Netto-Stückpreis inklusive Versand, beginnt der Bericht mit einem **Preisalarm**. Ohne den Eintrag gibt es für das Produkt keinen Alarm.
 
 Weitere Produkte der unterstützten Lieferanten ergänzen Sie mit Herstellerartikelnummer, Anzeigename und je einer Produkt-URL pro Lieferant in [backend/catalog.json](backend/catalog.json). Der Scraper prüft die erfasste Artikelnummer gegen den Katalogeintrag. Für einen neuen Lieferanten wird ein passender Scraper benötigt.
 
+## Versandkosten und Lieferzeiten
+
+Die Lieferanten nennen den verbindlichen Versandbetrag erst im Warenkorb. Das System schätzt ihn deshalb nach den veröffentlichten Versandbedingungen für Lieferungen innerhalb Deutschlands. Die Tabellen stehen in [backend/shipping.py](backend/shipping.py) (Stand 13.12.2026). Ändert ein Lieferant seine Bedingungen, passen Sie die Tabelle dort an.
+
+| Lieferant | Versandkosten | Lieferzeit |
+| --- | --- | --- |
+| Sauerländer Solarmarkt | Gewichtstabelle mit dem Artikelgewicht × Menge, dazu einmalig der Zuschlag der angezeigten Klasse, z. B. `(K)` = 100 €. Für bis zu 6 Module kommen 60 € hinzu, für 7 bis 15 Module 40 €. | Die Produktseite nennt keine Tage. |
+| mg-solar-shop | Gewichtstabelle, Spalte Standard. Speditionsware kostet mindestens den Satz „bis 100 kg“. Über 2.500 kg gibt es Frachtpreise nur auf Anfrage, die Versandkosten gelten dann als unbekannt. | Angabe der Produktseite, z. B. „5-7 Werktage“. |
+| DINI ENERGY | Das System füllt auf der Produktseite die Lieferprüfung mit Postleitzahl und Berichtsmenge aus. Ohne Postleitzahl gilt der veröffentlichte kostenlose Standardversand auf das Festland. | Voraussichtliches Lieferdatum der Produktseite, in Kalendertagen. |
+
+Tragen Sie die Postleitzahl Ihres Lieferorts als `"delivery_postcode": "12345"` in [backend/catalog.json](backend/catalog.json) ein, damit die Lieferprüfung bei DINI ENERGY läuft. Neue Werte erscheinen nach dem nächsten Abruf.
+
 ## So funktioniert der Preisabruf
 
-n8n startet den Abruf über FastAPI. Die Python-Scraper nutzen Playwright mit Browserless, um die Produktseiten zu öffnen und Preise, Bestellgrenzen und Verfügbarkeit auszulesen. PostgreSQL speichert die Ergebnisse. Das React-Dashboard lädt Vergleich und Preisverlauf über FastAPI. n8n sendet den Tagesbericht per Telegram.
+n8n startet den Abruf über FastAPI. Die Python-Scraper nutzen Playwright mit Browserless, um die Produktseiten zu öffnen und Preise, Bestellgrenzen, Verfügbarkeit, Gewicht, Versandangaben und Lieferzeit auszulesen. Bei DINI ENERGY füllen sie zusätzlich die Lieferprüfung aus. PostgreSQL speichert die Ergebnisse. Das React-Dashboard lädt Vergleich und Preisverlauf über FastAPI. n8n sendet den Tagesbericht per Telegram.
 
 ## Auf Hetzner starten
 
@@ -73,10 +91,11 @@ unset procurement_token
 | `GET /api/catalog` | Listet die registrierten Modelle für das Dashboard |
 | `GET /api/comparison?model_number=JKM440N-54HL4R-V&quantity=100` | Vergleicht die zuletzt erfassten Angebote je Lieferant und sortiert sie nach Nettogesamtpreis |
 | `GET /api/history?model_number=JKM440N-54HL4R-V&quantity=100&days=30` | Liefert den Verlauf der Stückpreise und Steuersätze für die angegebene Bestellmenge |
+| `GET /api/price-signal?model_number=JKM440N-54HL4R-V&quantity=36` | Vergleicht den günstigsten verfügbaren Stückpreis mit dem Tief der letzten 30 Tage |
 | `GET /api/runs/latest` | Zeigt Zeitpunkt und Status des letzten Laufs sowie Lieferanten mit Abruffehlern |
 | `POST /api/scrape` | Startet einen Abruf mit Bearer-Token. Läuft bereits ein Abruf, antwortet die API mit HTTP 409 |
 
-Bei jedem Abruf speichert das System die Staffelpreise, den Mehrwertsteuersatz und die angezeigte Verfügbarkeit. Bei einem teilweise fehlgeschlagenen Lauf speichert es die erfolgreich abgerufenen Angebote. Für Lieferanten mit Abruffehlern zeigt das Dashboard das zuletzt erfasste Angebot samt Erfassungszeitpunkt an. Der Preisverlauf bleibt im Compose-Volume `postgres_data` erhalten.
+Bei jedem Abruf speichert das System die Staffelpreise, den Mehrwertsteuersatz, die angezeigte Verfügbarkeit, das Artikelgewicht, die Versandangaben und die Lieferzeit. Bei einem teilweise fehlgeschlagenen Lauf speichert es die erfolgreich abgerufenen Angebote. Für Lieferanten mit Abruffehlern zeigt das Dashboard das zuletzt erfasste Angebot samt Erfassungszeitpunkt an. Der Preisverlauf bleibt im Compose-Volume `postgres_data` erhalten.
 
 ## Zeitgesteuerte Abrufe und Benachrichtigungen mit n8n
 

@@ -1,7 +1,8 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from comparison import compare_suppliers, get_price_tier
+from comparison import compare_suppliers, get_price_tier, ranking_key
+from insights import price_signal
 
 UNAVAILABLE = {"UNAVAILABLE", "OUT_OF_STOCK"}
 
@@ -17,7 +18,7 @@ def offer_key(product):
     return product["model_number"], product["supplier"], product["currency"]
 
 
-def daily_report(catalog, products, previous_products):
+def daily_report(catalog, products, previous_products, history_products=(), now=None):
     quantity = catalog.report_quantity
     previous = {offer_key(product): product for product in previous_products}
     current_by_model = defaultdict(list)
@@ -50,25 +51,42 @@ def daily_report(catalog, products, previous_products):
                 "previous_observed_at": earlier["scraped_at"],
             })
 
-    best_by_product = []
+    best_by_product, alerts, signals = [], [], []
     for item in catalog.products:
-        offers = compare_suppliers(current_by_model[item.model_number], item.model_number, quantity)
+        current = current_by_model[item.model_number]
+        offers = compare_suppliers(current, item.model_number, quantity)
         if offers:
             winner = offers[0]
             best_by_product.append({
                 "name": item.name, **winner,
                 "tied_suppliers": [
                     offer["supplier"] for offer in offers
-                    if Decimal(offer["total_net"]) == Decimal(winner["total_net"])
+                    if ranking_key(offer) == ranking_key(winner)
                 ],
             })
-    minimum = min((Decimal(offer["total_net"]) for offer in best_by_product), default=None)
+            threshold = item.alert_unit_price_net
+            landed = winner["landed_unit_price_net"]
+            if threshold is not None and landed is not None and Decimal(landed) <= threshold:
+                alerts.append({
+                    "name": item.name, "model_number": item.model_number,
+                    "supplier": winner["supplier"], "landed_unit_price_net": landed,
+                    "alert_unit_price_net": str(threshold), "product_url": winner["product_url"],
+                })
+        if now is not None:
+            history = [p for p in history_products if p["model_number"] == item.model_number]
+            signals.append({
+                "name": item.name, "model_number": item.model_number,
+                **price_signal(current, history, quantity, now),
+            })
+    minimum = min((ranking_key(offer) for offer in best_by_product), default=None)
     return {
         "quantity": quantity,
         "best_by_product": best_by_product,
         "cheapest_products": [
-            offer for offer in best_by_product if Decimal(offer["total_net"]) == minimum
+            offer for offer in best_by_product if ranking_key(offer) == minimum
         ],
+        "price_alerts": alerts,
+        "price_signals": signals,
         "price_changes": changes,
         "offers_without_previous_price": without_previous_price,
         "models_without_offer": [

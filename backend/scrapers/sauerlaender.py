@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from browser import get_page, open_product
 from comparison import calculate_net_price
+from delivery import delivery_range
 
 
 URL = (
@@ -42,7 +43,7 @@ def parse_quantity(text):
     return (1, quantity) if match.group(1).lower() == "bis" else (quantity, None)
 
 
-def scrape(url=URL):
+def scrape(url=URL, postcode=None, quantity=1):
 
     with get_page() as page:
 
@@ -113,6 +114,17 @@ def scrape(url=URL):
         minimum_match = re.search(r"Mindestbestellmenge:\s*(\d+)", stock_text)
         minimum_order_quantity = int(minimum_match.group(1)) if minimum_match else 1
 
+        # Versand: z. B. "Abholung oder Versand per Spedition (K)" und "Gewicht: 22 kg"
+        shipping_text = " ".join(page.locator(".shippingText").first.inner_text().split())
+        shipping_match = re.search(r"(Spedition|Paketdienst)\s*\(([A-P])\)", shipping_text)
+        if shipping_match is None:
+            raise ValueError(f"Unbekannte Versandangabe: {shipping_text}")
+        weight_text = page.get_by_text(re.compile(r"^\s*Gewicht:")).first.inner_text()
+        weight_match = re.search(r"Gewicht:\s*([\d.,]+)\s*kg", weight_text)
+        if weight_match is None:
+            raise ValueError(f"Unbekannte Gewichtsangabe: {weight_text}")
+        weight_kg = Decimal(weight_match.group(1).replace(",", "."))
+
         model_match = re.search(r"\(([A-Z0-9][A-Z0-9.-]*\d[A-Z0-9.-]*)\)", name)
         model_number = model_match.group(1) if model_match else None
         power_match = re.search(r"(\d+)\s*Watt", name)
@@ -137,7 +149,10 @@ def scrape(url=URL):
             "price_tiers": price_tiers,
             "minimum_order_quantity": minimum_order_quantity,
             "availability": stock,
-            "delivery_time": None,
+            "weight_kg": str(weight_kg),
+            "shipping_method": shipping_match.group(1),
+            "shipping_class": shipping_match.group(2),
+            "delivery": delivery_range(stock_text),
             "product_url": url,
             "scraped_at": datetime.now(timezone.utc).isoformat()
         }

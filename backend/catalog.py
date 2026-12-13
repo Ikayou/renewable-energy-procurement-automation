@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -30,6 +31,8 @@ class Product(BaseModel):
     model_number: str = Field(pattern=r"^[A-Z0-9][A-Z0-9. /_-]{0,99}$")
     name: str
     offers: list[Offer] = Field(min_length=1)
+    # Benachrichtigen, sobald der Netto-Stückpreis inkl. Versand diesen Wert erreicht.
+    alert_unit_price_net: Decimal | None = Field(default=None, gt=0)
 
     @model_validator(mode="after")
     def unique_suppliers(self):
@@ -40,6 +43,8 @@ class Product(BaseModel):
 
 class Catalog(BaseModel):
     report_quantity: int = Field(ge=1)
+    # Postleitzahl des Lieferorts für Lieferprüfungen der Shops (optional).
+    delivery_postcode: str | None = Field(default=None, pattern=r"^\d{5}$")
     products: list[Product] = Field(min_length=1)
 
     @model_validator(mode="after")

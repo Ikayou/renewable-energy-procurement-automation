@@ -55,6 +55,18 @@ def latest_products(model_number):
         return latest_products_for_models(db, [model_number])
 
 
+def historical_products_for_models(db, model_numbers, since):
+    rows = db.execute(
+        """
+        SELECT product FROM price_snapshots
+        WHERE model_number = ANY(%s) AND observed_at >= %s
+        ORDER BY observed_at DESC, supplier, run_id DESC
+        """,
+        (model_numbers, since),
+    ).fetchall()
+    return [row["product"] for row in rows]
+
+
 def historical_products(model_number, since):
     with connect() as db:
         rows = db.execute(

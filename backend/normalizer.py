@@ -40,5 +40,10 @@ def normalize_product(product):
     product.setdefault("supplier_product_id", None)
     product.setdefault("delivery_time", None)
     product.setdefault("weight", None)
+    product.setdefault("weight_kg", None)
+    product.setdefault("shipping_method", None)
+    product.setdefault("shipping_class", None)
+    product.setdefault("shipping_check", None)
+    product.setdefault("delivery", None)
 
     return product

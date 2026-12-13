@@ -3,6 +3,7 @@ from decimal import Decimal
 from datetime import datetime, timezone
 
 from browser import get_page, open_product
+from delivery import delivery_range
 
 
 URL = (
@@ -11,7 +12,7 @@ URL = (
 )
 
 
-def scrape(url=URL):
+def scrape(url=URL, postcode=None, quantity=1):
 
     with get_page() as page:
 
@@ -43,6 +44,14 @@ def scrape(url=URL):
 
         weight_tag = page.locator('meta[itemprop="weight"]').first
         weight = weight_tag.get_attribute("content") if weight_tag.count() else None
+        weight_match = re.fullmatch(r"\s*([\d.,]+)\s*kg\s*", weight or "")
+        weight_kg = Decimal(weight_match.group(1).replace(",", ".")) if weight_match else None
+
+        # <li><strong>Versandhinweis:</strong> <span class="entry--content">Spedition</span></li>
+        shipping_note = page.locator("li.base-info--entry").filter(
+            has=page.get_by_text("Versandhinweis:", exact=True)
+        ).locator(".entry--content").first
+        shipping_method = shipping_note.inner_text().strip() if shipping_note.count() else None
 
         # Leistung
         power_match = re.search(
@@ -126,9 +135,9 @@ def scrape(url=URL):
             min_quantity = quantity + 1
 
         # Verfügbarkeit
-        availability = page.locator(
+        availability = " ".join(page.locator(
             ".product-delivery-information p"
-        ).first.inner_text().strip()
+        ).first.inner_text().split())
 
         return {
             "supplier": "mg-solar-shop",
@@ -144,7 +153,9 @@ def scrape(url=URL):
             "vat_percent": 19,
             "price_tiers": price_tiers,
             "availability": availability,
-            "delivery_time": None,
+            "weight_kg": str(weight_kg) if weight_kg is not None else None,
+            "shipping_method": shipping_method,
+            "delivery": delivery_range(availability),
             "product_url": url,
             "scraped_at": datetime.now(
                 timezone.utc
